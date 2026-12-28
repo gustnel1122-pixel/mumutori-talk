@@ -13,7 +13,10 @@ const first = s => String(s || '').split('\n').find(x => x.trim()) || '';
 
 /* ---------- 저장소 ---------- */
 function firebaseStore() {
-  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CONFIG), auth = app.auth(), db = app.database(), T = db.ref('hub/talk');
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CONFIG), auth = app.auth(), db = app.database();
+  // 연결이 자리 잡기 전에 화면을 닫은 크롬은 다음에 '긴 요청' 길로만 가는데, 이 앱의 보안 설정(CSP)이 그 길을 막는다 → 늘 웹소켓으로 잇는다(12/28 실제로 걸림).
+  db.INTERNAL.forceWebSockets();
+  const T = db.ref('hub/talk');
   let shift = 0; db.ref('.info/serverTimeOffset').on('value', s => { shift = s.val() || 0; });
   auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
   const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error('slow')), ms))]);
@@ -30,7 +33,7 @@ const store = window.__TALK_TEST__ || firebaseStore();
 
 /* ---------- 그리기 ---------- */
 const rows = new Map(), photoCache = new Map();
-let user = null, leadRead = '', needs = {}, quote = null, pics = [], stop = null, sending = false, loaded = false, unseen = 0, oldest = '', watchAt = 0, pcAt = 0, online = true;
+let user = null, leadRead = '', needs = {}, quote = null, pics = [], stop = null, sending = false, loaded = false, unseen = 0, oldest = '', watchAt = 0, pcAt = 0, online = false, offAt = Date.now();
 const atEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight < 90;
 const toEnd = smooth => { list.scrollTo({top: list.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto'}); unseen = 0; downBtn(); };
 const downBtn = () => { const b = $('down'); b.hidden = atEnd(); b.textContent = unseen ? `새 글 ${unseen}` : '맨 아래로'; b.classList.toggle('new', !!unseen); };
@@ -89,7 +92,7 @@ function setQuote(key, t) { quote = key ? {key, text: first(t).slice(0, 80)} : n
 
 function status() {
   const now = store.now(), s = $('state'); let t;
-  if (!online) t = '인터넷이 끊겼어요';
+  if (!online) t = Date.now() - offAt < 9000 ? '연결하고 있어요' : navigator.onLine === false ? '인터넷이 끊겼어요' : '연결이 안 돼요 · 다시 잇는 중';
   else if (now - watchAt < 12 * 6e4) t = '지금 보고 있어요';
   else if (now - pcAt < 15 * 6e4) t = '다른 일을 하는 중 · 끝나면 읽어요';
   else t = 'PC가 꺼져 있어요 · 켜지면 읽어요';
@@ -180,7 +183,7 @@ function denied() { gate('이 계정으로는 볼 수 없어요', '운영홈에 
 function enter(u) {
   stop?.(); stop = null; user = u; rows.clear(); log.replaceChildren(); loaded = false; oldest = '';
   if (!u) return gate('총괄이랑 이야기하는 앱이에요', '운영홈에 들어가는 구글 계정으로 한 번만 로그인하면 돼요.', true);
-  $('gate').hidden = true; list.hidden = false; box.hidden = false;
+  $('gate').hidden = true; list.hidden = false; box.hidden = false; grow();
   stop = store.messages((key, m) => {
     if (key === null) { loaded = true; $('older').hidden = m < PAGE; oldest = [...rows.keys()].sort()[0] || ''; for (const o of out()) if (o.uid === user.uid && !rows.has(o.key)) draw(o.key, {...o.v, wait: false, fail: true}); days(); toEnd(); markSeen(); offer(); flush(true); return; }
     if (!m || typeof m !== 'object') return;
@@ -190,7 +193,7 @@ function enter(u) {
   }, denied);
   store.watch('leadRead', v => { leadRead = String(v || ''); for (const [k, r] of rows) if (r.m.by !== 'lead' && !r.m.wait && !r.m.fail) { const s = r.li.querySelector('.read'); if (s) s.textContent = k <= leadRead ? '총괄이 읽음' : ''; } });
   store.watch('needs', v => { needs = v || {}; paintNeeds(); }); store.watch('watchAt', v => { watchAt = +v || 0; status(); });
-  store.pc(v => { pcAt = Date.parse(v) || 0; status(); }); store.online(v => { online = v; clearTimeout(enter.t); enter.t = setTimeout(status, v ? 0 : 3000); if (v) flush(true); });
+  store.pc(v => { pcAt = Date.parse(v) || 0; status(); }); store.online(v => { if (online && !v) offAt = Date.now(); online = v; clearTimeout(enter.t); enter.t = setTimeout(status, v ? 0 : 9200); if (v) flush(true); });
 }
 text.value = localStorage.getItem(DRAFT) || ''; ready(); setTimeout(grow, 0);
 gate('', '', false); store.onUser(enter);

@@ -51,7 +51,7 @@ button{border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:trans
 .down.new{background:var(--brown);border-color:var(--brown);color:#FFF6D8}
 .box{flex:none;background:#fff;border-top:1px solid var(--line);padding:8px 10px calc(env(safe-area-inset-bottom) + 8px)}
 .row{display:flex;align-items:flex-end;gap:8px;max-width:740px;margin:0 auto}
-.row textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:14px;background:var(--cream);padding:10px 13px;font-size:17px;line-height:1.5;max-height:168px;overflow-y:auto}
+.row textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:14px;background:var(--cream);padding:10px 13px;font-size:17px;line-height:1.5;min-height:48px;max-height:168px;overflow-y:auto}
 .row textarea::placeholder{color:#917350}
 .row textarea:focus{outline:2px solid #D9BD74;outline-offset:0;border-color:transparent}
 .photo{flex:none;position:relative;overflow:hidden;border-radius:13px;background:#F7EBC4;color:var(--brown);font-size:15px;font-weight:600;cursor:pointer}

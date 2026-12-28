@@ -36,9 +36,10 @@ const rows = new Map(), photoCache = new Map();
 let user = null, leadRead = '', needs = {}, quote = null, pics = [], stop = null, sending = false, loaded = false, unseen = 0, oldest = '', watchAt = 0, pcAt = 0, online = false, offAt = Date.now();
 const atEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight < 90;
 const toEnd = smooth => { list.scrollTo({top: list.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto'}); unseen = 0; downBtn(); };
-// 안내 줄이 뜨거나 글 칸이 커져도 맨 아래를 보고 있었으면 그대로 맨 아래, '맨 아래로' 버튼은 늘 대화 칸 바로 위
-let wasEnd = true;
-new ResizeObserver(() => { if (wasEnd && loaded) list.scrollTop = list.scrollHeight; $('down').style.bottom = document.body.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 12 + 'px'; downBtn(); }).observe(list);
+// 맨 아래를 보고 있었으면 안내 줄이 뜨거나 글꼴 · 사진이 늦게 와서 길어져도 그대로 맨 아래. 손으로 올렸을 때만 멈춘다. '맨 아래로' 버튼은 늘 대화 칸 바로 위.
+let wasEnd = true, lastTop = 0;
+const hold = () => { if (wasEnd && loaded) list.scrollTop = list.scrollHeight; $('down').style.bottom = document.body.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 12 + 'px'; downBtn(); };
+const ro = new ResizeObserver(hold); ro.observe(list); ro.observe(log);
 const downBtn = () => { const b = $('down'); b.hidden = atEnd(); b.textContent = unseen ? `새 글 ${unseen}` : '맨 아래로'; b.classList.toggle('new', !!unseen); };
 
 function linkName(u) {
@@ -160,7 +161,7 @@ addEventListener('popstate', () => { $('viewer').hidden = true; });
 $('needs').onclick = () => $('sheet').showModal(); $('sheetNo').onclick = () => $('sheet').close();
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').close(); });
 $('quoteNo').onclick = () => setQuote(null); $('down').onclick = () => toEnd(true);
-list.addEventListener('scroll', () => { wasEnd = atEnd(); if (wasEnd) { unseen = 0; markSeen(); } downBtn(); }, {passive: true});
+list.addEventListener('scroll', () => { if (atEnd()) wasEnd = true; else if (list.scrollTop < lastTop - 2) wasEnd = false; lastTop = list.scrollTop; if (atEnd()) { unseen = 0; markSeen(); } downBtn(); }, {passive: true});
 $('older').onclick = async () => { const b = $('older'); b.disabled = true; b.textContent = '불러오는 중'; try { const o = await store.older(oldest), h = list.scrollHeight - list.scrollTop; o.forEach(([k, m]) => draw(k, m)); if (o.length) oldest = o[0][0]; days(); list.scrollTop = list.scrollHeight - h; b.hidden = o.length < PAGE; b.textContent = '이전 글 더 보기'; } catch (_) { b.textContent = '못 불러왔어요 · 다시 누르기'; } b.disabled = false; };
 
 let shown = '';

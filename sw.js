@@ -1,6 +1,6 @@
 // 화면 파일만 넣어 둔다(대화 · 사진은 여기 넣지 않는다). 인터넷이 되면 늘 새 파일, 안 되면 넣어 둔 파일.
 'use strict';
-const CACHE = 'mumutori-talk-shell-v3';
+const CACHE = 'mumutori-talk-shell-v4';
 const FILES = ['./', 'app.css', 'app.js', 'manifest.webmanifest', 'assets/dotori.webp', 'assets/jua-talk.woff', 'assets/icon-192.png',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-database-compat.js', 'vendor/google-login.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));

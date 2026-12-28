@@ -168,12 +168,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { st
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let install = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; if (loaded) offer(); });
-addEventListener('appinstalled', () => { install = null; say('폰에 깔렸어요. 이제 홈 화면 아이콘으로 열면 돼요.'); });
+const phone = () => matchMedia('(pointer: coarse)').matches;
+addEventListener('appinstalled', () => { install = null; say(phone() ? '폰에 깔렸어요. 이제 홈 화면 아이콘으로 열면 돼요.' : 'PC에 깔렸어요.'); });
 function offer() {
   if (sessionStorage.getItem('talk-later')) return;
-  if (install && !installed()) return say('홈 화면에 앱으로 깔 수 있어요.', '폰에 깔기', async () => { const p = install; install = null; p.prompt(); });
+  if (install && !installed()) return say(phone() ? '홈 화면에 앱으로 깔 수 있어요.' : '이 PC에 앱으로 깔 수 있어요.', phone() ? '폰에 깔기' : 'PC에 깔기', async () => { const p = install; install = null; p.prompt(); });
   const push = /^d_[a-f0-9]{32}$/.test(localStorage.getItem('mumutori-push-device-v1') || '') && window.Notification?.permission === 'granted';
-  if (installed() && !push) say('이 폰은 답 알림이 꺼져 있어요. 운영홈 설정에서 [알림 받기]를 한 번 누르면 켜져요.', '켜러 가기', () => { location.href = '/mumutori-dashboard/settings.html#app-push-settings'; });
+  if (installed() && phone() && !push) say('이 폰은 답 알림이 꺼져 있어요. 운영홈 설정에서 [알림 받기]를 한 번 누르면 켜져요.', '켜러 가기', () => { location.href = '/mumutori-dashboard/settings.html#app-push-settings'; });
 }
 
 /* ---------- 들어오기 ---------- */

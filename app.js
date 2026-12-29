@@ -27,6 +27,7 @@ function firebaseStore() {
     older: async key => { const s = await wait(T.child('messages').orderByKey().endAt(key).limitToLast(PAGE + 1).once('value'), 15000), o = []; s.forEach(c => { if (c.key !== key) o.push([c.key, c.val()]); }); return o; },
     watch: (path, f) => T.child(path).on('value', s => f(s.val())), pc: f => db.ref('hub/companyToday/current/at').on('value', s => f(s.val())), online: f => db.ref('.info/connected').on('value', s => f(!!s.val())),
     savePhoto: (id, v) => wait(db.ref('hub/talkPhotos/' + id).set(v), 60000), photo: async id => (await wait(db.ref('hub/talkPhotos/' + id).once('value'), 30000)).val(),
+    pushOn: async (uid, id) => (await wait(db.ref(`appPush/devices/${uid}/${id}/updatedAt`).once('value'), 15000)).exists(),
     send: (key, v) => wait(T.child('messages/' + key).set(v), 30000), seen: (uid, key) => T.child('ownerRead/' + uid).set(key).catch(() => {})};
 }
 const store = window.__TALK_TEST__ || firebaseStore();
@@ -174,11 +175,14 @@ let install = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; if (loaded) offer(); });
 const phone = () => matchMedia('(pointer: coarse)').matches;
 addEventListener('appinstalled', () => { install = null; say(phone() ? '폰에 깔렸어요. 이제 홈 화면 아이콘으로 열면 돼요.' : 'PC에 깔렸어요.'); });
-function offer() {
+async function offer() {
   if (sessionStorage.getItem('talk-later')) return;
   if (install && !installed()) return say(phone() ? '홈 화면에 앱으로 깔 수 있어요.' : '이 PC에 앱으로 깔 수 있어요.', phone() ? '폰에 깔기' : 'PC에 깔기', async () => { const p = install; install = null; p.prompt(); });
-  const push = /^d_[a-f0-9]{32}$/.test(localStorage.getItem('mumutori-push-device-v1') || '') && window.Notification?.permission === 'granted';
-  if (installed() && phone() && !push) say('이 폰은 답 알림이 꺼져 있어요. 운영홈 설정에서 [알림 받기]를 한 번 누르면 켜져요.', '켜러 가기', () => { location.href = '/mumutori-dashboard/settings.html#app-push-settings'; });
+  if (!phone() || !user) return;
+  // 폰에 남은 표시만 믿지 않는다. 서버에서 이 폰이 빠졌는데 켜진 줄 알았던 적이 있다(2026-12-29).
+  const id = localStorage.getItem('mumutori-push-device-v1') || '', on = /^d_[a-f0-9]{32}$/.test(id) && window.Notification?.permission === 'granted';
+  let push = on; if (on) try { push = await store.pushOn(user.uid, id); } catch (_) { return; }
+  if (!push) say('이 폰은 답 알림이 꺼져 있어요. 운영홈 설정에서 [알림 받기]를 한 번 누르면 켜져요.', '켜러 가기', () => { location.href = '/mumutori-dashboard/settings.html#app-push-settings'; });
 }
 
 /* ---------- 들어오기 ---------- */

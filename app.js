@@ -25,6 +25,7 @@ function firebaseStore() {
     login: () => window.MumutoriLogin.signIn(auth, firebase), logout: () => auth.signOut(), now: () => Date.now() + shift,
     messages(on, fail) { const q = T.child('messages').orderByKey().limitToLast(PAGE); q.on('child_added', s => on(s.key, s.val()), fail); q.on('child_changed', s => on(s.key, s.val())); q.once('value').then(s => on(null, s.numChildren()), () => {}); return () => q.off(); },
     older: async key => { const s = await wait(T.child('messages').orderByKey().endAt(key).limitToLast(PAGE + 1).once('value'), 15000), o = []; s.forEach(c => { if (c.key !== key) o.push([c.key, c.val()]); }); return o; },
+    one: async key => (await wait(T.child('messages/' + key).once('value'), 15000)).val(),
     watch: (path, f) => T.child(path).on('value', s => f(s.val())), pc: f => db.ref('hub/companyToday/current/at').on('value', s => f(s.val())), online: f => db.ref('.info/connected').on('value', s => f(!!s.val())),
     savePhoto: (id, v) => wait(db.ref('hub/talkPhotos/' + id).set(v), 60000), photo: async id => (await wait(db.ref('hub/talkPhotos/' + id).once('value'), 30000)).val(),
     pushOn: async (uid, id) => (await wait(db.ref(`appPush/devices/${uid}/${id}/updatedAt`).once('value'), 15000)).exists(),
@@ -34,7 +35,7 @@ const store = window.__TALK_TEST__ || firebaseStore();
 
 /* ---------- 그리기 ---------- */
 const rows = new Map(), photoCache = new Map();
-let user = null, leadRead = '', needs = {}, quote = null, pics = [], stop = null, sending = false, loaded = false, unseen = 0, oldest = '', watchAt = 0, pcAt = 0, online = false, offAt = Date.now();
+let user = null, leadRead = '', needs = {}, todo = {}, quote = null, pics = [], stop = null, sending = false, loaded = false, unseen = 0, oldest = '', watchAt = 0, pcAt = 0, online = false, offAt = Date.now();
 const atEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight < 90;
 const toEnd = smooth => { list.scrollTo({top: list.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto'}); unseen = 0; downBtn(); };
 // 맨 아래를 보고 있었으면 안내 줄이 뜨거나 글꼴 · 사진이 늦게 와서 길어져도 그대로 맨 아래. 손으로 올렸을 때만 멈춘다. '맨 아래로' 버튼은 늘 대화 칸 바로 위.
@@ -71,16 +72,19 @@ async function fill(b) {
     photoCache.set(id, d); const i = el('img'); i.alt = '사진'; i.src = d; b.replaceChildren(i); b.classList.add('ok');
   } catch (_) { b.textContent = '사진을 못 불러왔어요 · 누르면 다시'; b.classList.add('bad'); }
 }
-function draw(key, m) {
-  const old = rows.get(key), mine = m.by !== 'lead', li = el('li', mine ? 'me' : 'lead'); li.dataset.key = key; li.id = 'm-' + key;
-  if (m.re?.text) { const q = el('button', 'was', first(m.re.text)); q.type = 'button'; q.onclick = () => jump(m.re.key); li.append(q); }
-  const card = el('div', 'card'); body(card, m);
+function photos(into, m) {
   for (const p of Array.isArray(m.photos) ? m.photos : Object.values(m.photos || {})) {
     if (!/^[a-z0-9-]{6,60}$/i.test(p?.id || '')) continue;
     const b = el('button', 'pic'); b.type = 'button'; b.dataset.id = p.id; b.setAttribute('aria-label', '사진 크게 보기'); b.style.aspectRatio = `${Math.max(1, +p.w || 4)} / ${Math.max(1, +p.h || 3)}`;
     b.onclick = () => { if (b.classList.contains('bad')) { b.classList.remove('bad'); b.textContent = ''; fill(b); } else if (photoCache.has(p.id)) view(photoCache.get(p.id)); };
-    card.append(b); see.observe(b);
+    into.append(b); if (into.closest?.('#sheet')) fill(b); else see.observe(b);
   }
+}
+function draw(key, m) {
+  const old = rows.get(key), mine = m.by !== 'lead', li = el('li', mine ? 'me' : 'lead'); li.dataset.key = key; li.id = 'm-' + key;
+  if (m.re?.text) { const q = el('button', 'was', first(m.re.text)); q.type = 'button'; q.onclick = () => jump(m.re.key); li.append(q); }
+  const card = el('div', 'card'); body(card, m);
+  photos(card, m);
   li.append(card);
   const foot = el('p', 'foot');
   if (mine && m.fail) { const b = el('button', 'again', '못 보냈어요 · 다시 보내기'); b.type = 'button'; b.onclick = () => flush(true); foot.append(b); }
@@ -104,9 +108,32 @@ function status() {
   s.textContent = t; s.dataset.on = online && now - pcAt < 15 * 6e4 ? '1' : '';
 }
 setInterval(status, 30000);
+// 할 것 = 답을 기다리는 글(needs) + 날짜가 있는 일(todo). 누르면 답 쓰는 칸이 아니라 자세한 내용이 그 자리에서 펼쳐진다(2027-01-02 사장님).
+let openNeed = '';
+const dueName = d => { const t = Date.parse(d + 'T00:00:00+09:00'); if (!t) return ''; const o = Math.round((t - Date.parse(dayOf(store.now()) + 'T00:00:00+09:00')) / 864e5), k = kst(t), md = `${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 ${'일월화수목금토'[k.getUTCDay()]}요일`; return o < 0 ? `${md} · 지남` : o === 0 ? '오늘' : o === 1 ? `내일 · ${md}` : md; };
+function needRow(id, title, when, fillMore) {
+  const li = el('li'), x = el('button', 'item'), more = el('div', 'more'); x.type = 'button'; li.dataset.id = id;
+  if (when) x.append(el('span', 'when', when)); x.append(el('span', 'name', title)); more.id = 'more-' + id; more.hidden = true; x.setAttribute('aria-expanded', 'false'); x.setAttribute('aria-controls', more.id);
+  const open = v => { more.hidden = !v; x.setAttribute('aria-expanded', String(v)); if (v && !more.childNodes.length) fillMore(more); };
+  x.onclick = () => { const v = more.hidden; openNeed = v ? id : ''; if (v) $('sheet').querySelectorAll('li').forEach(n => { if (n !== li) { n.querySelector('.more').hidden = true; n.querySelector('.item').setAttribute('aria-expanded', 'false'); } }); open(v); if (v) li.scrollIntoView({block: 'nearest'}); };
+  li.append(x, more); li.open = open; return li;
+}
+function needMore(key, title) {
+  return async more => {
+    let m = rows.get(key)?.m; const acts = el('p', 'acts'), say_ = el('button', 'go', '답 쓰기'); say_.type = 'button'; say_.onclick = () => { $('sheet').close(); setQuote(key, title); }; acts.append(say_);
+    if (!m) { more.append(el('p', '', '불러오는 중')); try { m = await store.one(key); } catch (_) { m = null; } }
+    const c = el('div', 'text'); more.replaceChildren(c, acts); if (m) { body(c, m); photos(c, m); } else c.append(el('p', '', '자세한 내용을 못 불러왔어요. 닫고 다시 눌러 주세요.'));
+    if (rows.has(key)) { const j = el('button', 'plain', '대화에서 보기'); j.type = 'button'; j.onclick = () => { $('sheet').close(); jump(key); }; acts.append(j); }
+  };
+}
+function todoMore(v) { return more => { const c = el('div', 'text'), acts = el('p', 'acts'), b = el('button', 'go', '답 쓰기'); body(c, {by: 'lead', text: v.detail || v.text}); b.type = 'button'; b.onclick = () => { $('sheet').close(); text.value = text.value || `${v.text}: `; grow(); ready(); text.focus(); }; acts.append(b); more.append(c, acts); }; }
 function paintNeeds() {
-  const ks = Object.keys(needs || {}).sort(), b = $('needs'); b.hidden = !ks.length; b.textContent = `할 것 ${ks.length}`;
-  $('needList').replaceChildren(...ks.reverse().map(k => { const li = el('li'), x = el('button', '', needs[k].text || needs[k]); x.type = 'button'; x.onclick = () => { $('sheet').close(); jump(k); setQuote(k, needs[k].text || needs[k]); }; li.append(x); return li; }));
+  const ks = Object.keys(needs || {}).sort().reverse(), ts = Object.entries(todo || {}).filter(([, v]) => v && v.text).sort((a, b) => String(a[1].day).localeCompare(String(b[1].day)) || a[0].localeCompare(b[0])), n = ks.length + ts.length, b = $('needs');
+  b.hidden = !n; b.textContent = `할 것 ${n}`; if (!n && $('sheet').open) $('sheet').close();
+  $('needList').replaceChildren(...ks.map(k => { const t = needs[k].text || String(needs[k]); return needRow(k, t, '', needMore(k, t)); }));
+  $('todoList').replaceChildren(...ts.map(([id, v]) => needRow('todo-' + id, v.text, [dueName(v.day), v.time].filter(Boolean).join(' '), todoMore(v))));
+  $('needHead').hidden = !ks.length; $('todoHead').hidden = !ts.length;
+  if (openNeed) for (const li of $('sheet').querySelectorAll('li')) if (li.dataset.id === openNeed) li.open(true);
 }
 
 /* ---------- 보내기 ---------- */
@@ -201,7 +228,7 @@ function enter(u) {
     if (!known) { if (end || m.by !== 'lead') toEnd(true); else { unseen++; downBtn(); } markSeen(); } else if (end) toEnd();
   }, denied);
   store.watch('leadRead', v => { leadRead = String(v || ''); for (const [k, r] of rows) if (r.m.by !== 'lead' && !r.m.wait && !r.m.fail) { const s = r.li.querySelector('.read'); if (s) s.textContent = k <= leadRead ? '총괄이 읽음' : ''; } });
-  store.watch('needs', v => { needs = v || {}; paintNeeds(); }); store.watch('watchAt', v => { watchAt = +v || 0; status(); });
+  store.watch('needs', v => { needs = v || {}; paintNeeds(); }); store.watch('todo', v => { todo = v || {}; paintNeeds(); }); store.watch('watchAt', v => { watchAt = +v || 0; status(); });
   store.pc(v => { pcAt = Date.parse(v) || 0; status(); }); store.online(v => { if (online && !v) offAt = Date.now(); online = v; clearTimeout(enter.t); enter.t = setTimeout(status, v ? 0 : 9200); if (v) flush(true); });
 }
 text.value = localStorage.getItem(DRAFT) || ''; ready(); setTimeout(grow, 0);
